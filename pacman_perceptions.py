@@ -341,3 +341,76 @@ def score_pellets_in_direction(game_state, direction):
 def score_pellets_relative(game_state, relative_direction):
     absolute_direction = relative_to_absolute_direction(game_state, relative_direction)
     return score_pellets_in_direction(game_state, absolute_direction)
+
+
+def ghost_distance_in_direction(game_state, direction):
+    """Return nearest normal ghost distance before a wall, or None if unseen."""
+    pacman = game_state['pacman']
+    grid = game_state['grid']
+    dx, dy = {
+        'up': (0, -1),
+        'down': (0, 1),
+        'left': (-1, 0),
+        'right': (1, 0),
+    }[direction]
+
+    for distance in range(1, max(game_state['grid_size']) + 1):
+        x = pacman['x'] + dx * distance
+        y = pacman['y'] + dy * distance
+        if y < 0 or y >= len(grid) or x < 0 or x >= len(grid[y]):
+            break
+        if grid[y][x] == game_engine.WALL:
+            break
+        if any(
+            ghost['alive'] and not ghost['scared']
+            and ghost['x'] == x and ghost['y'] == y
+            for ghost in game_state['ghosts']
+        ):
+            return distance
+    return None
+
+
+def ghost_distance_relative(game_state, relative_direction):
+    absolute_direction = relative_to_absolute_direction(game_state, relative_direction)
+    return ghost_distance_in_direction(game_state, absolute_direction)
+
+
+def distance_to_next_intersection_or_dead_end(game_state, relative_direction):
+    """Return (steps, ends_in_dead_end) along a corridor from this position."""
+    pacman = game_state['pacman']
+    grid = game_state['grid']
+    grid_size = game_state['grid_size']
+    direction = relative_to_absolute_direction(game_state, relative_direction)
+    previous = (pacman['x'], pacman['y'])
+    current = game_engine.compute_new_pos(previous, direction)
+
+    current_x, current_y = current
+    if (
+        current_x < 0 or current_x >= grid_size[0]
+        or current_y < 0 or current_y >= grid_size[1]
+        or grid[current_y][current_x] == game_engine.WALL
+    ):
+        return 0, False
+
+    distance = 1
+    visited = set()
+    while distance <= grid_size[0] * grid_size[1]:
+        if current in visited:
+            return distance, False
+        visited.add(current)
+
+        exits = game_engine.get_valid_directions(current, grid, grid_size)
+        onward_positions = [
+            game_engine.compute_new_pos(current, exit_direction)
+            for exit_direction in exits
+            if game_engine.compute_new_pos(current, exit_direction) != previous
+        ]
+        if len(onward_positions) == 0:
+            return distance, True
+        if len(onward_positions) > 1:
+            return distance, False
+
+        previous, current = current, onward_positions[0]
+        distance += 1
+
+    return distance, False

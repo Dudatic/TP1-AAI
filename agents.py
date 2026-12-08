@@ -467,8 +467,349 @@ def pacman_model_4(game_state):
     set_pacman_relative_direction(game_state, chosen_relative)
 
 
+def pacman_model_5(game_state):
+    """Model 5: Model 2 ghost rules with weighted pellet points at intersections."""
+    pacman = game_state['pacman']
+    valid = game_engine.get_valid_directions(
+        (pacman['x'], pacman['y']), game_state['grid'], game_state['grid_size']
+    )
+    if not valid:
+        return
+
+    ghosts = {
+        relative: pacman_perceptions.ghost_relative(game_state, relative, range=4)
+        for relative in relative_direction_order()
+    }
+    walls = {
+        relative: pacman_perceptions.wall_relative(game_state, relative)
+        for relative in relative_direction_order()
+    }
+
+    # Keep Model 2's ghost rules so the comparison isolates weighted food scoring.
+    ghost_rules = [
+        (ghosts['front'] and walls['behind'] and walls['right'], 'left'),
+        (ghosts['front'] and walls['behind'] and walls['left'], 'right'),
+        (ghosts['front'] and walls['behind'], 'left'),
+        (ghosts['front'], 'behind'),
+        (ghosts['behind'] and walls['front'] and walls['right'], 'left'),
+        (ghosts['behind'] and walls['front'] and walls['left'], 'right'),
+        (ghosts['behind'] and walls['front'], 'left'),
+        (ghosts['behind'], 'front'),
+        (ghosts['left'] and walls['right'] and walls['behind'], 'front'),
+        (ghosts['left'] and walls['right'] and walls['front'], 'behind'),
+        (ghosts['left'] and walls['right'], 'front'),
+        (ghosts['left'], 'right'),
+        (ghosts['right'] and walls['left'] and walls['behind'], 'front'),
+        (ghosts['right'] and walls['left'] and walls['front'], 'behind'),
+        (ghosts['right'] and walls['left'], 'front'),
+        (ghosts['right'], 'left'),
+    ]
+    for condition, relative_action in ghost_rules:
+        absolute_action = pacman_perceptions.relative_to_absolute_direction(
+            game_state, relative_action
+        )
+        if condition and absolute_action in valid:
+            game_engine.set_pacman_direction(game_state, absolute_action)
+            return
+
+    escape_direction = _choose_relative_ghost_escape(game_state, valid, ghosts)
+    if escape_direction is not None:
+        game_engine.set_pacman_direction(game_state, escape_direction)
+        return
+
+    if len(valid) < 3:
+        front_direction = pacman_perceptions.relative_to_absolute_direction(
+            game_state, 'front'
+        )
+        if front_direction in valid:
+            set_pacman_relative_direction(game_state, 'front')
+        else:
+            for relative_direction in relative_direction_order():
+                absolute_direction = pacman_perceptions.relative_to_absolute_direction(
+                    game_state, relative_direction
+                )
+                if absolute_direction in valid:
+                    set_pacman_relative_direction(game_state, relative_direction)
+                    return
+        return
+
+    relative_valid = [
+        relative for relative in relative_direction_order()
+        if pacman_perceptions.relative_to_absolute_direction(game_state, relative) in valid
+    ]
+    chosen_relative = _choose_relative_direction_by_score(game_state, relative_valid)
+    set_pacman_relative_direction(game_state, chosen_relative)
+
+
+def pacman_model_6(game_state):
+    """Model 6: early ghost warning, urgent escape at three cells or less."""
+    pacman = game_state['pacman']
+    valid = game_engine.get_valid_directions(
+        (pacman['x'], pacman['y']), game_state['grid'], game_state['grid_size']
+    )
+    if not valid:
+        return
+
+    ghost_distances = {
+        relative: pacman_perceptions.ghost_distance_relative(game_state, relative)
+        for relative in relative_direction_order()
+    }
+    ghost_detected = {
+        relative: distance is not None
+        for relative, distance in ghost_distances.items()
+    }
+    urgent_ghosts = {
+        relative: distance is not None and distance <= 3
+        for relative, distance in ghost_distances.items()
+    }
+    walls = {
+        relative: pacman_perceptions.wall_relative(game_state, relative)
+        for relative in relative_direction_order()
+    }
+    has_urgent_ghost = any(urgent_ghosts.values())
+    has_visible_ghost = any(ghost_detected.values())
+
+    # Keep Model 4's safe-food choice when an urgent ghost is present.
+    if has_urgent_ghost and len(valid) >= 3:
+        safe_food_directions = [
+            relative for relative in relative_direction_order()
+            if pacman_perceptions.relative_to_absolute_direction(
+                game_state, relative
+            ) in valid
+            and not ghost_detected[relative]
+            and pacman_perceptions.score_pellets_relative(
+                game_state, relative
+            )[0] > 0
+        ]
+        if safe_food_directions:
+            chosen_relative = _choose_relative_direction_by_score(
+                game_state, safe_food_directions
+            )
+            set_pacman_relative_direction(game_state, chosen_relative)
+            return
+
+    # At three cells or less, apply Model 4's direct ghost-evasion productions.
+    if has_urgent_ghost:
+        urgent_rules = [
+            (urgent_ghosts['front'] and walls['behind'] and walls['right'], 'left'),
+            (urgent_ghosts['front'] and walls['behind'] and walls['left'], 'right'),
+            (urgent_ghosts['front'] and walls['behind'], 'left'),
+            (urgent_ghosts['front'], 'behind'),
+            (urgent_ghosts['behind'] and walls['front'] and walls['right'], 'left'),
+            (urgent_ghosts['behind'] and walls['front'] and walls['left'], 'right'),
+            (urgent_ghosts['behind'] and walls['front'], 'left'),
+            (urgent_ghosts['behind'], 'front'),
+            (urgent_ghosts['left'] and walls['right'] and walls['behind'], 'front'),
+            (urgent_ghosts['left'] and walls['right'] and walls['front'], 'behind'),
+            (urgent_ghosts['left'] and walls['right'], 'front'),
+            (urgent_ghosts['left'], 'right'),
+            (urgent_ghosts['right'] and walls['left'] and walls['behind'], 'front'),
+            (urgent_ghosts['right'] and walls['left'] and walls['front'], 'behind'),
+            (urgent_ghosts['right'] and walls['left'], 'front'),
+            (urgent_ghosts['right'], 'left'),
+        ]
+        for condition, relative_action in urgent_rules:
+            absolute_action = pacman_perceptions.relative_to_absolute_direction(
+                game_state, relative_action
+            )
+            if condition and absolute_action in valid:
+                game_engine.set_pacman_direction(game_state, absolute_action)
+                return
+
+        escape_direction = _choose_relative_ghost_escape(
+            game_state, valid, ghost_detected
+        )
+        if escape_direction is not None:
+            game_engine.set_pacman_direction(game_state, escape_direction)
+            return
+
+    # A distant ghost is a warning: turn before a hazardous corridor ends.
+    if has_visible_ghost and not has_urgent_ghost and len(valid) >= 3:
+        nearest_ghost_distance = min(
+            distance for distance in ghost_distances.values()
+            if distance is not None
+        )
+        front_ghost_distance = ghost_distances['front']
+        front_direction = pacman_perceptions.relative_to_absolute_direction(
+            game_state, 'front'
+        )
+        front_route_distance, front_route_ends_dead_end = (
+            pacman_perceptions.distance_to_next_intersection_or_dead_end(
+                game_state, 'front'
+            )
+            if front_direction in valid else (0, False)
+        )
+        warning_turn_needed = (
+            (front_ghost_distance is not None and front_ghost_distance > 3)
+            or (
+                front_route_ends_dead_end
+                and front_route_distance <= nearest_ghost_distance
+            )
+        )
+        safe_side_directions = [
+            relative for relative in ('right', 'left')
+            if pacman_perceptions.relative_to_absolute_direction(
+                game_state, relative
+            ) in valid
+            and not ghost_detected[relative]
+        ]
+        if warning_turn_needed and safe_side_directions:
+            chosen_relative = _choose_relative_direction_by_score(
+                game_state, safe_side_directions
+            )
+            set_pacman_relative_direction(game_state, chosen_relative)
+            return
+
+        safe_directions = [
+            relative for relative in relative_direction_order()
+            if pacman_perceptions.relative_to_absolute_direction(
+                game_state, relative
+            ) in valid
+            and not ghost_detected[relative]
+        ]
+        if safe_directions:
+            chosen_relative = _choose_relative_direction_by_score(
+                game_state, safe_directions
+            )
+            set_pacman_relative_direction(game_state, chosen_relative)
+            return
+
+        # If all exits are visible to a distant ghost, favor the farthest one.
+        relative_valid = [
+            relative for relative in relative_direction_order()
+            if pacman_perceptions.relative_to_absolute_direction(
+                game_state, relative
+            ) in valid
+        ]
+        safest_distance = max(
+            ghost_distances[relative] for relative in relative_valid
+        )
+        safest_directions = [
+            relative for relative in relative_valid
+            if ghost_distances[relative] == safest_distance
+        ]
+        chosen_relative = _choose_relative_direction_by_score(
+            game_state, safest_directions
+        )
+        set_pacman_relative_direction(game_state, chosen_relative)
+        return
+
+    # Outside intersections, keep the current route until a turn is available.
+    if len(valid) < 3:
+        front_direction = pacman_perceptions.relative_to_absolute_direction(
+            game_state, 'front'
+        )
+        if front_direction in valid:
+            set_pacman_relative_direction(game_state, 'front')
+        else:
+            for relative_direction in relative_direction_order():
+                absolute_direction = pacman_perceptions.relative_to_absolute_direction(
+                    game_state, relative_direction
+                )
+                if absolute_direction in valid:
+                    set_pacman_relative_direction(game_state, relative_direction)
+                    return
+        return
+
+    relative_valid = [
+        relative for relative in relative_direction_order()
+        if pacman_perceptions.relative_to_absolute_direction(game_state, relative) in valid
+    ]
+    chosen_relative = _choose_relative_direction_by_score(game_state, relative_valid)
+    set_pacman_relative_direction(game_state, chosen_relative)
+
+
+MODEL_7_URGENT_DISTANCE = 3
+MODEL_7_FAR_DISTANCE = 10 ** 6
+
+
+def _model_7_exit_class(distance):
+    """Class 0: no ghost on the ray; 1: ghost at 4+ cells; 2: ghost at <=3."""
+    if distance is None:
+        return 0
+    if distance > MODEL_7_URGENT_DISTANCE:
+        return 1
+    return 2
+
+
+def _model_7_choose_exit(game_state, candidates, distances, prefer_farther_ghost):
+    """Choose deterministically, using pellet points and existing tie breakers."""
+    if prefer_farther_ghost:
+        farthest_distance = max(
+            MODEL_7_FAR_DISTANCE if distances[relative] is None
+            else distances[relative]
+            for relative in candidates
+        )
+        candidates = [
+            relative for relative in candidates
+            if (
+                MODEL_7_FAR_DISTANCE if distances[relative] is None
+                else distances[relative]
+            ) == farthest_distance
+        ]
+    return _choose_relative_direction_by_score(game_state, candidates)
+
+
+def pacman_model_7(game_state):
+    """Model 7A: choose exits by normal-ghost distance sensed on the four rays."""
+    pacman = game_state['pacman']
+    valid = game_engine.get_valid_directions(
+        (pacman['x'], pacman['y']), game_state['grid'], game_state['grid_size']
+    )
+    if not valid:
+        return
+
+    order = relative_direction_order()
+    absolute_directions = {
+        relative: pacman_perceptions.relative_to_absolute_direction(
+            game_state, relative
+        )
+        for relative in order
+    }
+    valid_relative = [
+        relative for relative in order
+        if absolute_directions[relative] in valid
+    ]
+    ghost_distances = {
+        relative: pacman_perceptions.ghost_distance_relative(game_state, relative)
+        for relative in order
+    }
+    urgent = any(
+        distance is not None and distance <= MODEL_7_URGENT_DISTANCE
+        for distance in ghost_distances.values()
+    )
+    intersection = len(valid) >= 3
+
+    # Without urgent danger, continue through a corridor. Intersections are
+    # detected only from the exits available at Pac-Man's current cell.
+    if not urgent and not intersection:
+        if absolute_directions['front'] in valid:
+            set_pacman_relative_direction(game_state, 'front')
+        else:
+            set_pacman_relative_direction(game_state, valid_relative[0])
+        return
+
+    exit_classes = {
+        relative: _model_7_exit_class(ghost_distances[relative])
+        for relative in valid_relative
+    }
+    best_class = min(exit_classes.values())
+    candidates = [
+        relative for relative in valid_relative
+        if exit_classes[relative] == best_class
+    ]
+    chosen = _model_7_choose_exit(
+        game_state,
+        candidates,
+        ghost_distances,
+        prefer_farther_ghost=(best_class > 0),
+    )
+    set_pacman_relative_direction(game_state, chosen)
+
+
+
 ##---TP1---
-PACMAN_MODEL_IN_USE = 4
+PACMAN_MODEL_IN_USE = 7
 
 
 PACMAN_MODELS = {
@@ -476,6 +817,9 @@ PACMAN_MODELS = {
     2: pacman_model_2,
     3: pacman_model_3,
     4: pacman_model_4,
+    5: pacman_model_5,
+    6: pacman_model_6,
+    7: pacman_model_7,
 }
 
 

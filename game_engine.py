@@ -7,11 +7,12 @@ pygame.init()
 
 # Constants
 WINDOW_WIDTH, WINDOW_HEIGHT = 600, 600
-#FPS = 0
-#VISUALISE = False
 
-FPS = 30
+FPS = 40
 VISUALISE = True
+
+#FPS = 60
+#VISUALISE = True
 
 SCARED_GHOST_STEPS = 100 #steps
 PACMAN_CONTINUOUS_MOTION = True

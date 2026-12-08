@@ -539,19 +539,37 @@ A comida continua a ter prioridade: se uma pellet ficar visível, o contador é 
 
 A fuga a fantasmas mantém a prioridade do Modelo 7A. O desvio não força uma saída à esquerda quando há um fantasma normal visível; nesses casos o Modelo 7A escolhe a ação. A interseção só é reconhecida na casa atual, quando existem pelo menos três saídas válidas. A perceção continua limitada aos quatro raios até à primeira parede: não vê através de paredes, depois de curvas ou interseções futuras.
 
-## 1. Perceções
+## 1. Perce??es
 
-O modelo mantém as perceções P1–P20 do Modelo 7A. Acrescenta as seguintes perceções derivadas dessas mesmas leituras:
-
-| ID | Perceção | Descrição |
+| ID | Perce??o | Descri??o |
 |---|---|---|
+| P1 | `distance_ghost_front` | Distância ao fantasma normal mais próximo no eixo à frente, até à primeira parede ou ao limite do mapa; `None` se nenhum for visível. |
+| P2 | `distance_ghost_right` | Distância ao fantasma normal mais próximo no eixo à direita, relativamente ao rumo atual, até à primeira parede. |
+| P3 | `distance_ghost_behind` | Distância ao fantasma normal mais próximo no eixo atrás, até à primeira parede. |
+| P4 | `distance_ghost_left` | Distância ao fantasma normal mais próximo no eixo à esquerda, relativamente ao rumo atual, até à primeira parede. |
+| P5 | `wall_front` | A casa imediatamente à frente é parede ou está fora do mapa. |
+| P6 | `wall_right` | A casa imediatamente à direita é parede ou está fora do mapa. |
+| P7 | `wall_behind` | A casa imediatamente atrás é parede ou está fora do mapa. |
+| P8 | `wall_left` | A casa imediatamente à esquerda é parede ou está fora do mapa. |
+| P9 | `points_front` | Pontos das pellets à frente até à primeira parede: 1 por pellet normal e 5 por super pellet. |
+| P10 | `points_right` | Pontos das pellets à direita até à primeira parede, com os mesmos valores. |
+| P11 | `points_behind` | Pontos das pellets atrás até à primeira parede, com os mesmos valores. |
+| P12 | `points_left` | Pontos das pellets à esquerda até à primeira parede, com os mesmos valores. |
+| P13 | `has_super_pellet_front` | `True` se existir uma super pellet à frente antes da primeira parede. |
+| P14 | `has_super_pellet_right` | `True` se existir uma super pellet à direita antes da primeira parede. |
+| P15 | `has_super_pellet_behind` | `True` se existir uma super pellet atrás antes da primeira parede. |
+| P16 | `has_super_pellet_left` | `True` se existir uma super pellet à esquerda antes da primeira parede. |
+| P17 | `direção_atual` | Orientação atual do Pac-Man, usada para converter direções relativas nos quatro eixos absolutos. |
+| P18 | `interseção` | `True` apenas quando a posição atual tem pelo menos três direções válidas. |
+| P19 | `classe_saída(d)` | Para cada saída válida `d`: 0 se não há fantasma visível nesse eixo, 1 se a distância é pelo menos 4, 2 se a distância é 3 ou menos. |
+| P20 | `urgente` | `True` se algum fantasma normal estiver visível a 3 casas ou menos num dos quatro eixos. |
 | P21 | `pellet_visível` | `True` se existir uma pellet normal ou super pellet em qualquer um dos quatro eixos, antes da primeira parede. |
 | P22 | `fantasma_normal_visível` | `True` se existir um fantasma normal em qualquer um dos quatro eixos, antes da primeira parede. |
 | P23 | `ação_base_7A` | A ação que o Modelo 7A escolheria na posição atual, com as mesmas perceções de fantasmas, pellets e saídas válidas. |
 | P24 | `contador_direita` | Valor dos dois bits inferiores da memória: número de viragens à direita acumuladas sem comida visível, de `00` a `11`. |
 | P25 | `desvio_pendente` | Valor do bit superior da memória: `1` quando já foram acumuladas três viragens à direita e ainda falta executar uma viragem à esquerda. |
 
-A visibilidade de pellets e fantasmas usa apenas os quatro eixos absolutos até à primeira parede, convertidos para as direções relativas ao rumo atual do Pac-Man.
+A visibilidade de pellets e fantasmas usa apenas os quatro eixos absolutos at? ? primeira parede, convertidos para as dire??es relativas ao rumo atual do Pac-Man.
 
 ## 1.1 Memória (3 bits)
 
@@ -667,19 +685,38 @@ A comida continua a ter prioridade: se uma pellet ficar visível, o contador é 
 
 A fuga a fantasmas mantém a prioridade do Modelo 6. O desvio não força uma saída à esquerda quando há um fantasma normal visível; nesses casos o Modelo 6 escolhe a ação. A interseção só é reconhecida na casa atual, quando existem pelo menos três saídas válidas. A perceção continua limitada aos quatro raios até à primeira parede: não vê através de paredes, depois de curvas ou interseções futuras.
 
-## 1. Perceções
+## 1. Perce??es
 
-O modelo mantém as perceções P1–P21 do Modelo 6. Acrescenta as seguintes perceções derivadas dessas mesmas leituras:
-
-| ID | Perceção | Descrição |
+| ID | Perce??o | Descri??o |
 |---|---|---|
+| P1 | `distance_ghost_front` | Distância ao fantasma normal mais próximo à frente, até à primeira parede ou ao limite do mapa; `None` se nenhum for visível. |
+| P2 | `distance_ghost_right` | Distância ao fantasma normal mais próximo à direita, relativamente ao rumo atual, até à primeira parede ou ao limite do mapa. |
+| P3 | `distance_ghost_behind` | Distância ao fantasma normal mais próximo atrás, até à primeira parede ou ao limite do mapa. |
+| P4 | `distance_ghost_left` | Distância ao fantasma normal mais próximo à esquerda, relativamente ao rumo atual, até à primeira parede ou ao limite do mapa. |
+| P5 | `wall_front` | A casa imediatamente à frente é parede ou está fora do mapa. |
+| P6 | `wall_right` | A casa imediatamente à direita é parede ou está fora do mapa. |
+| P7 | `wall_behind` | A casa imediatamente atrás é parede ou está fora do mapa. |
+| P8 | `wall_left` | A casa imediatamente à esquerda é parede ou está fora do mapa. |
+| P9 | `points_front` | Pontos das pellets à frente até à primeira parede ou ao limite do mapa: 1 por pellet normal e 5 por super pellet. |
+| P10 | `points_right` | Pontos das pellets à direita até à primeira parede ou ao limite do mapa, com os mesmos valores. |
+| P11 | `points_behind` | Pontos das pellets atrás até à primeira parede ou ao limite do mapa, com os mesmos valores. |
+| P12 | `points_left` | Pontos das pellets à esquerda até à primeira parede ou ao limite do mapa, com os mesmos valores. |
+| P13 | `has_super_pellet_front` | `True` se existir uma super pellet à frente antes da primeira parede ou do limite do mapa. |
+| P14 | `has_super_pellet_right` | `True` se existir uma super pellet à direita antes da primeira parede ou do limite do mapa. |
+| P15 | `has_super_pellet_behind` | `True` se existir uma super pellet atrás antes da primeira parede ou do limite do mapa. |
+| P16 | `has_super_pellet_left` | `True` se existir uma super pellet à esquerda antes da primeira parede ou do limite do mapa. |
+| P17 | `direção_atual` | Orientação atual do Pac-Man, usada para determinar frente, direita, trás e esquerda. |
+| P18 | `interseção` | `True` quando existem pelo menos três direções válidas a partir da posição atual. |
+| P19 | `distance_to_next_decision_front` | Número de casas até à primeira interseção ou beco sem saída se o Pac-Man continuar em frente. |
+| P20 | `front_corridor_ends_in_dead_end` | `True` se o caminho em frente chegar a um beco sem saída antes de outra interseção. |
+| P21 | `saída_segura(d)` | A direção `d` é válida e não há fantasma normal visível nessa direção até à primeira parede ou ao limite do mapa. |
 | P22 | `pellet_visível` | `True` se existir uma pellet normal ou super pellet em qualquer um dos quatro eixos, antes da primeira parede. |
 | P23 | `fantasma_normal_visível` | `True` se existir um fantasma normal em qualquer um dos quatro eixos, antes da primeira parede. |
 | P24 | `ação_base_6` | A ação que o Modelo 6 escolheria na posição atual, com as mesmas perceções de fantasmas, pellets e saídas válidas. |
 | P25 | `contador_direita` | Valor dos dois bits inferiores da memória: número de viragens à direita acumuladas sem comida visível, de `00` a `11`. |
 | P26 | `desvio_pendente` | Valor do bit superior da memória: `1` quando já foram acumuladas três viragens à direita e ainda falta executar uma viragem à esquerda. |
 
-A visibilidade de pellets e fantasmas usa apenas os quatro eixos absolutos até à primeira parede, convertidos para as direções relativas ao rumo atual do Pac-Man.
+A visibilidade de pellets e fantasmas usa apenas os quatro eixos absolutos at? ? primeira parede, convertidos para as dire??es relativas ao rumo atual do Pac-Man.
 
 ## 1.1 Memória (3 bits)
 
@@ -779,5 +816,3 @@ Avg score: 199.2
 Std deviation: 79.05871235986582
 
 Won games: 7 / 100
-
-## Melhorias a fazer\n

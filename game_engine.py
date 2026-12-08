@@ -8,8 +8,8 @@ pygame.init()
 # Constants
 WINDOW_WIDTH, WINDOW_HEIGHT = 600, 600
 
-FPS = 40
-VISUALISE = True
+FPS = 0
+VISUALISE = False
 
 #FPS = 60
 #VISUALISE = True
@@ -280,7 +280,7 @@ def main(pacman_policy, ghost_policies, frightened_ghost_policies, map_file = "o
 
 
     # Locate Pac-Man's starting position
-    pacman = {'x':1, 'y':1, 'previous_direction': None, 'direction' : None , 'next_direction' : None, 'image':None, 'model':None, 'DOT_TRUE_PROB':(0.5,0.5), 'GHOST_TRUE_PROB':(0.5,0.5), 'SCARED_GHOST_TRUE_PROB':(0.5,0.5)}  # Default position if not found in map
+    pacman = {'x':1, 'y':1, 'previous_direction': None, 'direction' : None , 'next_direction' : None, 'image':None, 'model':None, 'memory_bits':0, 'DOT_TRUE_PROB':(0.5,0.5), 'GHOST_TRUE_PROB':(0.5,0.5), 'SCARED_GHOST_TRUE_PROB':(0.5,0.5)}  # Default position if not found in map
     ghosts = []
     ghost_names = ['Blinky', 'Pinky', 'Inky', 'Clyde']
     for y in range(grid_size[1]):

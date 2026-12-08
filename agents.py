@@ -541,15 +541,8 @@ def pacman_model_5(game_state):
     set_pacman_relative_direction(game_state, chosen_relative)
 
 
-def pacman_model_6(game_state):
-    """Model 6: early ghost warning, urgent escape at three cells or less."""
-    pacman = game_state['pacman']
-    valid = game_engine.get_valid_directions(
-        (pacman['x'], pacman['y']), game_state['grid'], game_state['grid_size']
-    )
-    if not valid:
-        return
-
+def _model_6_choose_action(game_state, valid):
+    """Return Model 6's action and its current ghost/intersection readings."""
     ghost_distances = {
         relative: pacman_perceptions.ghost_distance_relative(game_state, relative)
         for relative in relative_direction_order()
@@ -585,8 +578,7 @@ def pacman_model_6(game_state):
             chosen_relative = _choose_relative_direction_by_score(
                 game_state, safe_food_directions
             )
-            set_pacman_relative_direction(game_state, chosen_relative)
-            return
+            return chosen_relative, ghost_distances, has_urgent_ghost, has_visible_ghost
 
     # At three cells or less, apply Model 4's direct ghost-evasion productions.
     if has_urgent_ghost:
@@ -613,15 +605,19 @@ def pacman_model_6(game_state):
                 game_state, relative_action
             )
             if condition and absolute_action in valid:
-                game_engine.set_pacman_direction(game_state, absolute_action)
-                return
+                return relative_action, ghost_distances, has_urgent_ghost, has_visible_ghost
 
         escape_direction = _choose_relative_ghost_escape(
             game_state, valid, ghost_detected
         )
         if escape_direction is not None:
-            game_engine.set_pacman_direction(game_state, escape_direction)
-            return
+            escape_relative = next(
+                relative for relative in relative_direction_order()
+                if pacman_perceptions.relative_to_absolute_direction(
+                    game_state, relative
+                ) == escape_direction
+            )
+            return escape_relative, ghost_distances, has_urgent_ghost, has_visible_ghost
 
     # A distant ghost is a warning: turn before a hazardous corridor ends.
     if has_visible_ghost and not has_urgent_ghost and len(valid) >= 3:
@@ -657,8 +653,7 @@ def pacman_model_6(game_state):
             chosen_relative = _choose_relative_direction_by_score(
                 game_state, safe_side_directions
             )
-            set_pacman_relative_direction(game_state, chosen_relative)
-            return
+            return chosen_relative, ghost_distances, has_urgent_ghost, has_visible_ghost
 
         safe_directions = [
             relative for relative in relative_direction_order()
@@ -671,8 +666,7 @@ def pacman_model_6(game_state):
             chosen_relative = _choose_relative_direction_by_score(
                 game_state, safe_directions
             )
-            set_pacman_relative_direction(game_state, chosen_relative)
-            return
+            return chosen_relative, ghost_distances, has_urgent_ghost, has_visible_ghost
 
         # If all exits are visible to a distant ghost, favor the farthest one.
         relative_valid = [
@@ -691,8 +685,7 @@ def pacman_model_6(game_state):
         chosen_relative = _choose_relative_direction_by_score(
             game_state, safest_directions
         )
-        set_pacman_relative_direction(game_state, chosen_relative)
-        return
+        return chosen_relative, ghost_distances, has_urgent_ghost, has_visible_ghost
 
     # Outside intersections, keep the current route until a turn is available.
     if len(valid) < 3:
@@ -700,22 +693,33 @@ def pacman_model_6(game_state):
             game_state, 'front'
         )
         if front_direction in valid:
-            set_pacman_relative_direction(game_state, 'front')
+            return 'front', ghost_distances, has_urgent_ghost, has_visible_ghost
         else:
             for relative_direction in relative_direction_order():
                 absolute_direction = pacman_perceptions.relative_to_absolute_direction(
                     game_state, relative_direction
                 )
                 if absolute_direction in valid:
-                    set_pacman_relative_direction(game_state, relative_direction)
-                    return
-        return
+                    return relative_direction, ghost_distances, has_urgent_ghost, has_visible_ghost
 
     relative_valid = [
         relative for relative in relative_direction_order()
         if pacman_perceptions.relative_to_absolute_direction(game_state, relative) in valid
     ]
     chosen_relative = _choose_relative_direction_by_score(game_state, relative_valid)
+    return chosen_relative, ghost_distances, has_urgent_ghost, has_visible_ghost
+
+
+def pacman_model_6(game_state):
+    """Model 6: early ghost warning, urgent escape at three cells or less."""
+    pacman = game_state['pacman']
+    valid = game_engine.get_valid_directions(
+        (pacman['x'], pacman['y']), game_state['grid'], game_state['grid_size']
+    )
+    if not valid:
+        return
+
+    chosen_relative, _, _, _ = _model_6_choose_action(game_state, valid)
     set_pacman_relative_direction(game_state, chosen_relative)
 
 
@@ -750,15 +754,8 @@ def _model_7_choose_exit(game_state, candidates, distances, prefer_farther_ghost
     return _choose_relative_direction_by_score(game_state, candidates)
 
 
-def pacman_model_7(game_state):
-    """Model 7A: choose exits by normal-ghost distance sensed on the four rays."""
-    pacman = game_state['pacman']
-    valid = game_engine.get_valid_directions(
-        (pacman['x'], pacman['y']), game_state['grid'], game_state['grid_size']
-    )
-    if not valid:
-        return
-
+def _model_7_choose_action(game_state, valid):
+    """Return Model 7A's action and its current ghost/intersection readings."""
     order = relative_direction_order()
     absolute_directions = {
         relative: pacman_perceptions.relative_to_absolute_direction(
@@ -784,10 +781,10 @@ def pacman_model_7(game_state):
     # detected only from the exits available at Pac-Man's current cell.
     if not urgent and not intersection:
         if absolute_directions['front'] in valid:
-            set_pacman_relative_direction(game_state, 'front')
+            chosen = 'front'
         else:
-            set_pacman_relative_direction(game_state, valid_relative[0])
-        return
+            chosen = valid_relative[0]
+        return chosen, urgent, intersection, ghost_distances
 
     exit_classes = {
         relative: _model_7_exit_class(ghost_distances[relative])
@@ -804,12 +801,159 @@ def pacman_model_7(game_state):
         ghost_distances,
         prefer_farther_ghost=(best_class > 0),
     )
+    return chosen, urgent, intersection, ghost_distances
+
+
+def pacman_model_7(game_state):
+    """Model 7A: choose exits by normal-ghost distance sensed on the four rays."""
+    pacman = game_state['pacman']
+    valid = game_engine.get_valid_directions(
+        (pacman['x'], pacman['y']), game_state['grid'], game_state['grid_size']
+    )
+    if not valid:
+        return
+
+    chosen, _, _, _ = _model_7_choose_action(game_state, valid)
+    set_pacman_relative_direction(game_state, chosen)
+
+
+MODEL_8_COUNTER_MASK = 0b011
+MODEL_8_PENDING_LEFT = 0b100
+MODEL_8_COUNTER_LIMIT = 0b11
+
+
+def _model_8_food_visible(game_state):
+    return any(
+        pacman_perceptions.score_pellets_relative(game_state, relative)[0] > 0
+        for relative in relative_direction_order()
+    )
+
+
+def pacman_model_8(game_state):
+    """Model 8: break repeated right turns during pellet-free exploration."""
+    pacman = game_state['pacman']
+    valid = game_engine.get_valid_directions(
+        (pacman['x'], pacman['y']), game_state['grid'], game_state['grid_size']
+    )
+    if not valid:
+        return
+
+    memory_bits = pacman.get('memory_bits', 0) & 0b111
+    right_turn_count = memory_bits & MODEL_8_COUNTER_MASK
+    pending_left = bool(memory_bits & MODEL_8_PENDING_LEFT)
+    food_visible = _model_8_food_visible(game_state)
+
+    # Keep Model 7A as the source of normal movement, food choice and ghost safety.
+    chosen, _, intersection, ghost_distances = _model_7_choose_action(
+        game_state, valid
+    )
+    normal_ghost_visible = any(
+        distance is not None for distance in ghost_distances.values()
+    )
+
+    # Any visible pellet interrupts the no-food counter. A pending turn is kept.
+    if food_visible:
+        right_turn_count = 0
+
+    if pending_left:
+        # If Model 7A already turns left at an intersection, the pending detour
+        # has been fulfilled, even if food or a ghost caused that choice.
+        if intersection and chosen == 'left':
+            pending_left = False
+            right_turn_count = 0
+        # Only override Model 7A when the left route is safe and no food is visible.
+        elif (
+            intersection
+            and not food_visible
+            and not normal_ghost_visible
+            and 'left' in [
+                relative for relative in relative_direction_order()
+                if pacman_perceptions.relative_to_absolute_direction(
+                    game_state, relative
+                ) in valid
+            ]
+        ):
+            chosen = 'left'
+            pending_left = False
+            right_turn_count = 0
+    elif not food_visible and chosen == 'right':
+        right_turn_count = min(right_turn_count + 1, MODEL_8_COUNTER_LIMIT)
+        if right_turn_count == MODEL_8_COUNTER_LIMIT:
+            pending_left = True
+
+    pacman['memory_bits'] = (
+        (MODEL_8_PENDING_LEFT if pending_left else 0)
+        | right_turn_count
+    )
+    set_pacman_relative_direction(game_state, chosen)
+
+
+MODEL_9_COUNTER_MASK = 0b011
+MODEL_9_PENDING_LEFT = 0b100
+MODEL_9_COUNTER_LIMIT = 0b11
+
+
+def _model_9_food_visible(game_state):
+    return any(
+        pacman_perceptions.score_pellets_relative(game_state, relative)[0] > 0
+        for relative in relative_direction_order()
+    )
+
+
+def pacman_model_9(game_state):
+    """Model 9: Model 6 with the three-right-turn memory feature."""
+    pacman = game_state['pacman']
+    valid = game_engine.get_valid_directions(
+        (pacman['x'], pacman['y']), game_state['grid'], game_state['grid_size']
+    )
+    if not valid:
+        return
+
+    memory_bits = pacman.get('memory_bits', 0) & 0b111
+    right_turn_count = memory_bits & MODEL_9_COUNTER_MASK
+    pending_left = bool(memory_bits & MODEL_9_PENDING_LEFT)
+    food_visible = _model_9_food_visible(game_state)
+
+    # Model 6 remains the source of food choice and ghost-safety decisions.
+    chosen, _, _, normal_ghost_visible = _model_6_choose_action(game_state, valid)
+    intersection = len(valid) >= 3
+
+    if food_visible:
+        right_turn_count = 0
+
+    if pending_left:
+        if intersection and chosen == 'left':
+            pending_left = False
+            right_turn_count = 0
+        elif (
+            intersection
+            and not food_visible
+            and not normal_ghost_visible
+            and 'left' in [
+                relative for relative in relative_direction_order()
+                if pacman_perceptions.relative_to_absolute_direction(
+                    game_state, relative
+                ) in valid
+            ]
+        ):
+            chosen = 'left'
+            pending_left = False
+            right_turn_count = 0
+    elif not food_visible and chosen == 'right':
+        right_turn_count = min(right_turn_count + 1, MODEL_9_COUNTER_LIMIT)
+        if right_turn_count == MODEL_9_COUNTER_LIMIT:
+            pending_left = True
+
+    pacman['memory_bits'] = (
+        (MODEL_9_PENDING_LEFT if pending_left else 0)
+        | right_turn_count
+    )
     set_pacman_relative_direction(game_state, chosen)
 
 
 
 ##---TP1---
-PACMAN_MODEL_IN_USE = 7
+PACMAN_MODEL_IN_USE = 9
 
 
 PACMAN_MODELS = {
@@ -820,6 +964,8 @@ PACMAN_MODELS = {
     5: pacman_model_5,
     6: pacman_model_6,
     7: pacman_model_7,
+    8: pacman_model_8,
+    9: pacman_model_9,
 }
 
 

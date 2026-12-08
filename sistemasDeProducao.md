@@ -525,4 +525,259 @@ Won games: 8 / 100
 
 ## Melhorias a fazer
 
-overall, este modelo obteve bastante bons resultados, mas acaba por pecar no facto de ficar preso, em cantos ou algo do genero e depois acaba só por ficar trapped. e perer mesmo muitas vezes fazendo scores mais altos do que game winner games.\n
+overall, este modelo obteve bastante bons resultados, mas acaba por pecar no facto de ficar preso, em cantos ou algo do genero e depois acaba só por ficar trapped. e perer mesmo muitas vezes fazendo scores mais altos do que game winner games.
+
+# Modelo 8 — Modelo 7A com alternância após três viragens à direita
+
+## Âmbito
+
+Este modelo parte do Modelo 7A e mantém as suas regras de perceção dos fantasmas e escolha de saídas com base nas pellets e no perigo visível. Acrescenta uma memória de três bits para reduzir ciclos de viragens à direita quando não há comida visível.
+
+Quando o Modelo 7A escolhe virar à direita e não há pellets visíveis nos quatro eixos, o contador aumenta uma unidade. Ao chegar a `11` (três viragens à direita), o bit de desvio fica ativo. O Pac-Man mantém o comportamento do Modelo 7A até encontrar uma interseção onde possa virar à esquerda, desde que não haja comida nem fantasmas normais visíveis. Nessa oportunidade, vira à esquerda e limpa o bit.
+
+A comida continua a ter prioridade: se uma pellet ficar visível, o contador é reposto a `00` e o Modelo 7A decide o movimento para a comida. Se o bit de desvio já estiver ativo, permanece ativo enquanto o Pac-Man segue a comida. O bit também permanece ativo quando ainda não existe uma oportunidade segura de virar à esquerda. Se o próprio Modelo 7A escolher virar à esquerda numa interseção, essa viragem satisfaz o desvio e limpa o bit.
+
+A fuga a fantasmas mantém a prioridade do Modelo 7A. O desvio não força uma saída à esquerda quando há um fantasma normal visível; nesses casos o Modelo 7A escolhe a ação. A interseção só é reconhecida na casa atual, quando existem pelo menos três saídas válidas. A perceção continua limitada aos quatro raios até à primeira parede: não vê através de paredes, depois de curvas ou interseções futuras.
+
+## 1. Perceções
+
+O modelo mantém as perceções P1–P20 do Modelo 7A. Acrescenta as seguintes perceções derivadas dessas mesmas leituras:
+
+| ID | Perceção | Descrição |
+|---|---|---|
+| P21 | `pellet_visível` | `True` se existir uma pellet normal ou super pellet em qualquer um dos quatro eixos, antes da primeira parede. |
+| P22 | `fantasma_normal_visível` | `True` se existir um fantasma normal em qualquer um dos quatro eixos, antes da primeira parede. |
+| P23 | `ação_base_7A` | A ação que o Modelo 7A escolheria na posição atual, com as mesmas perceções de fantasmas, pellets e saídas válidas. |
+| P24 | `contador_direita` | Valor dos dois bits inferiores da memória: número de viragens à direita acumuladas sem comida visível, de `00` a `11`. |
+| P25 | `desvio_pendente` | Valor do bit superior da memória: `1` quando já foram acumuladas três viragens à direita e ainda falta executar uma viragem à esquerda. |
+
+A visibilidade de pellets e fantasmas usa apenas os quatro eixos absolutos até à primeira parede, convertidos para as direções relativas ao rumo atual do Pac-Man.
+
+## 1.1 Memória (3 bits)
+
+O bit superior guarda o desvio pendente. Os dois bits inferiores contam viragens à direita:
+
+| Bits | Significado |
+|---|---|
+| `000` | Contador em `00`; nenhum desvio pendente. |
+| `001` | Uma viragem à direita acumulada; nenhum desvio pendente. |
+| `010` | Duas viragens à direita acumuladas; nenhum desvio pendente. |
+| `011` | O contador chegou a três; na mesma atualização, o bit superior também passa a `1`, produzindo `111`. |
+| `100` | Desvio pendente ativo e contador reposto para `00` depois de aparecer comida. |
+| `111` | Desvio pendente ativo; o contador fica em `11` até aparecer comida ou o desvio ser executado. |
+| `101` e `110` | Estados não produzidos pelas regras deste modelo. |
+
+O contador só aumenta quando não há comida visível e o Modelo 7A escolhe a ação relativa `right`. Quando uma pellet fica visível, os dois bits inferiores voltam a `00`, sem limpar um desvio já pendente. Se o contador chegar a `11`, o bit superior passa a `1` na mesma atualização. Enquanto o desvio estiver pendente, não se contam novas viragens à direita. Depois de executar a viragem à esquerda, os três bits voltam a `000`.
+
+## 2. Ações
+
+O modelo mantém as ações A1–A4 do Modelo 7A:
+
+| ID | Ação | Descrição |
+|---|---|---|
+| A1 | `front` | Continuar na direção atual, se possível. |
+| A2 | `right` | Virar à direita relativamente à direção atual, se possível. |
+| A3 | `behind` | Inverter a direção atual, se possível. |
+| A4 | `left` | Virar à esquerda relativamente à direção atual, se possível. |
+| A5 | `atualizar_memória` | Atualizar o contador e o bit de desvio sem alterar a ação escolhida pelo Modelo 7A. |
+
+## 3. Sistema de produções
+
+Fase 1 — Ação base: primeiro aplicam-se as regras completas do Modelo 7A para determinar a ação base. A urgência continua a significar um fantasma normal a 3 casas ou menos; a interseção só é reconhecida na posição atual, com pelo menos três saídas válidas.
+
+A ação base é escolhida pelas regras completas do Modelo 7A abaixo. As linhas da tabela produzem a ação base que será depois avaliada pelas regras dos três bits.
+
+As regras consideram apenas saídas válidas da posição atual. `escolha_classe0(points_*)` escolhe a saída da classe indicada com mais pontos; em empate, prefere uma super pellet e depois segue frente, direita, esquerda, trás. `escolha_classe1(distance_ghost_*)` e `escolha_classe2(distance_ghost_*)` escolhem primeiro a saída com o fantasma mais distante; em empate, usam pontos, preferência por super pellet e a mesma ordem fixa.
+
+| Prioridade | Condição | Ação base | Descrição |
+|---:|---|---|---|
+| 1 | `urgente ∧ ∃d[classe_saída(d) = 0] ∧ escolha_classe0(points_*) = front` | `front` | Com perigo urgente, se a frente for a melhor saída sem fantasma visível, avançar. |
+| 2 | `urgente ∧ ∃d[classe_saída(d) = 0] ∧ escolha_classe0(points_*) = right` | `right` | Com perigo urgente, virar à direita se essa for a melhor saída sem fantasma visível. |
+| 3 | `urgente ∧ ∃d[classe_saída(d) = 0] ∧ escolha_classe0(points_*) = left` | `left` | Com perigo urgente, virar à esquerda se essa for a melhor saída sem fantasma visível. |
+| 4 | `urgente ∧ ∃d[classe_saída(d) = 0] ∧ escolha_classe0(points_*) = behind` | `behind` | Com perigo urgente, inverter o rumo se essa for a melhor saída sem fantasma visível. |
+| 5 | `urgente ∧ ¬∃d[classe_saída(d) = 0] ∧ ∃d[classe_saída(d) = 1] ∧ escolha_classe1(distance_ghost_*) = front` | `front` | Sem saída livre, escolher a frente se for a saída de classe 1 com o fantasma mais distante, aplicando os desempates definidos acima. |
+| 6 | `urgente ∧ ¬∃d[classe_saída(d) = 0] ∧ ∃d[classe_saída(d) = 1] ∧ escolha_classe1(distance_ghost_*) = right` | `right` | Sem saída livre, virar à direita se for a saída de classe 1 com o fantasma mais distante, aplicando os desempates definidos acima. |
+| 7 | `urgente ∧ ¬∃d[classe_saída(d) = 0] ∧ ∃d[classe_saída(d) = 1] ∧ escolha_classe1(distance_ghost_*) = left` | `left` | Sem saída livre, virar à esquerda se for a saída de classe 1 com o fantasma mais distante, aplicando os desempates definidos acima. |
+| 8 | `urgente ∧ ¬∃d[classe_saída(d) = 0] ∧ ∃d[classe_saída(d) = 1] ∧ escolha_classe1(distance_ghost_*) = behind` | `behind` | Sem saída livre, inverter o rumo se for a saída de classe 1 com o fantasma mais distante, aplicando os desempates definidos acima. |
+| 9 | `urgente ∧ ∀d[classe_saída(d) = 2] ∧ escolha_classe2(distance_ghost_*) = front` | `front` | Se todas as saídas válidas tiverem perigo urgente, avançar se a frente mantiver o fantasma mais distante; em empate, aplicar os desempates definidos acima. |
+| 10 | `urgente ∧ ∀d[classe_saída(d) = 2] ∧ escolha_classe2(distance_ghost_*) = right` | `right` | Se todas as saídas válidas tiverem perigo urgente, virar à direita se essa saída mantiver o fantasma mais distante; em empate, aplicar os desempates definidos acima. |
+| 11 | `urgente ∧ ∀d[classe_saída(d) = 2] ∧ escolha_classe2(distance_ghost_*) = left` | `left` | Se todas as saídas válidas tiverem perigo urgente, virar à esquerda se essa saída mantiver o fantasma mais distante; em empate, aplicar os desempates definidos acima. |
+| 12 | `urgente ∧ ∀d[classe_saída(d) = 2] ∧ escolha_classe2(distance_ghost_*) = behind` | `behind` | Se todas as saídas válidas tiverem perigo urgente, inverter o rumo se essa saída mantiver o fantasma mais distante; em empate, aplicar os desempates definidos acima. |
+| 13 | `¬urgente ∧ ¬interseção ∧ front válida` | `front` | Sem perigo urgente e fora de uma interseção, continuar em frente. |
+| 14 | `¬urgente ∧ ¬interseção ∧ front bloqueada ∧ right válida` | `right` | Com a frente bloqueada, tentar primeiro virar à direita. |
+| 15 | `¬urgente ∧ ¬interseção ∧ front bloqueada ∧ right bloqueada ∧ left válida` | `left` | Com frente e direita bloqueadas, tentar virar à esquerda. |
+| 16 | `¬urgente ∧ ¬interseção ∧ front bloqueada ∧ right bloqueada ∧ left bloqueada ∧ behind válida` | `behind` | Inverter o rumo apenas quando as outras direções estiverem bloqueadas. |
+| 17 | `¬urgente ∧ interseção ∧ ∃d[classe_saída(d) = 0] ∧ escolha_classe0(points_*) = front` | `front` | Na interseção, avançar se a frente for a melhor saída sem fantasma visível. |
+| 18 | `¬urgente ∧ interseção ∧ ∃d[classe_saída(d) = 0] ∧ escolha_classe0(points_*) = right` | `right` | Na interseção, virar à direita se for a melhor saída sem fantasma visível. |
+| 19 | `¬urgente ∧ interseção ∧ ∃d[classe_saída(d) = 0] ∧ escolha_classe0(points_*) = left` | `left` | Na interseção, virar à esquerda se for a melhor saída sem fantasma visível. |
+| 20 | `¬urgente ∧ interseção ∧ ∃d[classe_saída(d) = 0] ∧ escolha_classe0(points_*) = behind` | `behind` | Na interseção, inverter o rumo se for a melhor saída sem fantasma visível. |
+| 21 | `¬urgente ∧ interseção ∧ ¬∃d[classe_saída(d) = 0] ∧ escolha_classe1(distance_ghost_*) = front` | `front` | Sem saída livre, avançar se a frente for a saída com fantasma mais distante; em empate, aplicar os desempates definidos acima. |
+| 22 | `¬urgente ∧ interseção ∧ ¬∃d[classe_saída(d) = 0] ∧ escolha_classe1(distance_ghost_*) = right` | `right` | Sem saída livre, virar à direita se essa for a saída com fantasma mais distante; em empate, aplicar os desempates definidos acima. |
+| 23 | `¬urgente ∧ interseção ∧ ¬∃d[classe_saída(d) = 0] ∧ escolha_classe1(distance_ghost_*) = left` | `left` | Sem saída livre, virar à esquerda se essa for a saída com fantasma mais distante; em empate, aplicar os desempates definidos acima. |
+| 24 | `¬urgente ∧ interseção ∧ ¬∃d[classe_saída(d) = 0] ∧ escolha_classe1(distance_ghost_*) = behind` | `behind` | Sem saída livre, inverter o rumo se essa for a saída com fantasma mais distante; em empate, aplicar os desempates definidos acima. |
+
+Fase 2 — Memória: depois de determinada a ação base, aplicam-se as regras seguintes. Pellet_visível é verdadeira se existir comida em qualquer dos quatro raios até à primeira parede. Fantasma_normal_visível é verdadeiro se algum dos quatro sensores do modelo base detetar um fantasma normal. Interseção é verdadeira apenas na posição atual, com pelo menos três saídas válidas. O bit superior representa desvio_pendente; os dois bits inferiores representam contador. As prioridades desta tabela começam depois da ação base estar determinada.
+
+| Prioridade | Condição | Ação final e atualização da memória | Descrição |
+|---:|---|---|---|
+| 1 | `nenhuma saída válida` | `não mover; manter memória` | A política base não escolhe ação sem saídas legais; os bits mantêm o estado atual. |
+| 2 | `desvio_pendente ∧ interseção ∧ ação_base_7A = left` | `left; contador ← 00; desvio_pendente ← 0` | A ação base já escolheu esquerda na interseção; considerar o desvio cumprido, mesmo que a escolha resulte de comida ou fantasmas. |
+| 3 | `desvio_pendente ∧ ¬pellet_visível ∧ ¬fantasma_normal_visível ∧ interseção ∧ left válida ∧ ação_base_7A ≠ left` | `left; contador ← 00; desvio_pendente ← 0` | Sem comida nem fantasma normal visíveis, forçar esquerda na interseção e limpar o desvio pendente. |
+| 4 | `desvio_pendente ∧ pellet_visível ∧ ação_base_7A = front` | `front; contador ← 00; manter desvio_pendente = 1` | A comida mantém prioridade; avançar segundo a ação base e manter o desvio pendente. |
+| 5 | `desvio_pendente ∧ pellet_visível ∧ ação_base_7A = right` | `right; contador ← 00; manter desvio_pendente = 1` | A comida mantém prioridade; virar à direita segundo a ação base e manter o desvio pendente. |
+| 6 | `desvio_pendente ∧ pellet_visível ∧ ação_base_7A = behind` | `behind; contador ← 00; manter desvio_pendente = 1` | A comida mantém prioridade; inverter o rumo segundo a ação base e manter o desvio pendente. |
+| 7 | `desvio_pendente ∧ pellet_visível ∧ ação_base_7A = left ∧ ¬interseção` | `left; contador ← 00; manter desvio_pendente = 1` | A comida mantém prioridade; virar à esquerda fora de uma interseção segundo a ação base e manter o desvio pendente. |
+| 8 | `desvio_pendente ∧ ¬pellet_visível ∧ (fantasma_normal_visível ∨ ¬interseção ∨ ¬left válida) ∧ ação_base_7A = front` | `front; manter contador e desvio_pendente = 1` | Ainda não há uma oportunidade segura; continuar em frente pela ação base e manter a memória. |
+| 9 | `desvio_pendente ∧ ¬pellet_visível ∧ (fantasma_normal_visível ∨ ¬interseção ∨ ¬left válida) ∧ ação_base_7A = right` | `right; manter contador e desvio_pendente = 1` | Ainda não há uma oportunidade segura; virar à direita pela ação base e manter a memória. |
+| 10 | `desvio_pendente ∧ ¬pellet_visível ∧ (fantasma_normal_visível ∨ ¬interseção ∨ ¬left válida) ∧ ação_base_7A = behind` | `behind; manter contador e desvio_pendente = 1` | Ainda não há uma oportunidade segura; inverter o rumo pela ação base e manter a memória. |
+| 11 | `desvio_pendente ∧ ¬pellet_visível ∧ (fantasma_normal_visível ∨ ¬interseção ∨ ¬left válida) ∧ ação_base_7A = left ∧ ¬interseção` | `left; manter contador e desvio_pendente = 1` | Ainda não há uma oportunidade segura; virar à esquerda fora de uma interseção pela ação base e manter a memória. |
+| 12 | `¬desvio_pendente ∧ pellet_visível ∧ ação_base_7A = front` | `front; contador ← 00; desvio_pendente ← 0` | Seguir a ação base para manter a prioridade da comida e repor o contador; avançar. |
+| 13 | `¬desvio_pendente ∧ pellet_visível ∧ ação_base_7A = right` | `right; contador ← 00; desvio_pendente ← 0` | Seguir a ação base para manter a prioridade da comida e repor o contador; virar à direita. |
+| 14 | `¬desvio_pendente ∧ pellet_visível ∧ ação_base_7A = behind` | `behind; contador ← 00; desvio_pendente ← 0` | Seguir a ação base para manter a prioridade da comida e repor o contador; inverter o rumo. |
+| 15 | `¬desvio_pendente ∧ pellet_visível ∧ ação_base_7A = left` | `left; contador ← 00; desvio_pendente ← 0` | Seguir a ação base para manter a prioridade da comida e repor o contador; virar à esquerda. |
+| 16 | `¬desvio_pendente ∧ ¬pellet_visível ∧ ação_base_7A = right ∧ contador = 00` | `right; contador ← 01; manter desvio_pendente = 0` | Registar a primeira viragem à direita sem comida visível. |
+| 17 | `¬desvio_pendente ∧ ¬pellet_visível ∧ ação_base_7A = right ∧ contador = 01` | `right; contador ← 10; manter desvio_pendente = 0` | Registar a segunda viragem à direita sem comida visível. |
+| 18 | `¬desvio_pendente ∧ ¬pellet_visível ∧ ação_base_7A = right ∧ contador = 10` | `right; contador ← 11; desvio_pendente ← 1` | Registar a terceira viragem e ativar o desvio para a próxima oportunidade. |
+| 19 | `¬desvio_pendente ∧ ¬pellet_visível ∧ ação_base_7A = right ∧ contador = 11` | `right; contador ← 11; desvio_pendente ← 1` | Recuperar um contador já no limite, mantendo a ação base e ativando o desvio. |
+| 20 | `¬desvio_pendente ∧ ¬pellet_visível ∧ ação_base_7A = front ∧ contador ∈ {00, 01, 10, 11}` | `front; manter contador e desvio_pendente = 0` | Continuar em frente não aumenta nem repõe o contador enquanto não aparece comida. |
+| 21 | `¬desvio_pendente ∧ ¬pellet_visível ∧ ação_base_7A = left ∧ contador ∈ {00, 01, 10, 11}` | `left; manter contador e desvio_pendente = 0` | Virar à esquerda não aumenta nem repõe o contador enquanto não aparece comida. |
+| 22 | `¬desvio_pendente ∧ ¬pellet_visível ∧ ação_base_7A = behind ∧ contador ∈ {00, 01, 10, 11}` | `behind; manter contador e desvio_pendente = 0` | Inverter o rumo não aumenta nem repõe o contador enquanto não aparece comida. |
+
+## Resultados obtidos
+
+Avg score: 202.26
+
+Std deviation: 80.8603264895709
+
+Won games: 11 / 100
+
+## Melhorias a fazer
+
+[a preencher depois de testar no mapa original]
+
+# Modelo 9 — Modelo 6 com alternância após três viragens à direita
+
+## Âmbito
+
+Este modelo parte do Modelo 6 e preserva as suas regras de procura de comida, aviso antecipado, fuga urgente e viragem preventiva em corredores perigosos. Acrescenta uma memória de três bits para reduzir ciclos de viragens à direita quando não há comida visível.
+
+Quando o Modelo 6 escolhe virar à direita e não há pellets visíveis nos quatro eixos, o contador aumenta uma unidade. Ao chegar a `11` (três viragens à direita), o bit de desvio fica ativo. O Pac-Man mantém o comportamento do Modelo 6 até encontrar uma interseção onde possa virar à esquerda, desde que não haja comida nem fantasmas normais visíveis. Nessa oportunidade, vira à esquerda e limpa o bit.
+
+A comida continua a ter prioridade: se uma pellet ficar visível, o contador é reposto a `00` e o Modelo 6 decide o movimento para a comida. Se o bit de desvio já estiver ativo, permanece ativo enquanto o Pac-Man segue a comida. O bit também permanece ativo quando ainda não existe uma oportunidade segura de virar à esquerda. Se o próprio Modelo 6 escolher virar à esquerda numa interseção, essa viragem satisfaz o desvio e limpa o bit.
+
+A fuga a fantasmas mantém a prioridade do Modelo 6. O desvio não força uma saída à esquerda quando há um fantasma normal visível; nesses casos o Modelo 6 escolhe a ação. A interseção só é reconhecida na casa atual, quando existem pelo menos três saídas válidas. A perceção continua limitada aos quatro raios até à primeira parede: não vê através de paredes, depois de curvas ou interseções futuras.
+
+## 1. Perceções
+
+O modelo mantém as perceções P1–P21 do Modelo 6. Acrescenta as seguintes perceções derivadas dessas mesmas leituras:
+
+| ID | Perceção | Descrição |
+|---|---|---|
+| P22 | `pellet_visível` | `True` se existir uma pellet normal ou super pellet em qualquer um dos quatro eixos, antes da primeira parede. |
+| P23 | `fantasma_normal_visível` | `True` se existir um fantasma normal em qualquer um dos quatro eixos, antes da primeira parede. |
+| P24 | `ação_base_6` | A ação que o Modelo 6 escolheria na posição atual, com as mesmas perceções de fantasmas, pellets e saídas válidas. |
+| P25 | `contador_direita` | Valor dos dois bits inferiores da memória: número de viragens à direita acumuladas sem comida visível, de `00` a `11`. |
+| P26 | `desvio_pendente` | Valor do bit superior da memória: `1` quando já foram acumuladas três viragens à direita e ainda falta executar uma viragem à esquerda. |
+
+A visibilidade de pellets e fantasmas usa apenas os quatro eixos absolutos até à primeira parede, convertidos para as direções relativas ao rumo atual do Pac-Man.
+
+## 1.1 Memória (3 bits)
+
+O bit superior guarda o desvio pendente. Os dois bits inferiores contam viragens à direita:
+
+| Bits | Significado |
+|---|---|
+| `000` | Contador em `00`; nenhum desvio pendente. |
+| `001` | Uma viragem à direita acumulada; nenhum desvio pendente. |
+| `010` | Duas viragens à direita acumuladas; nenhum desvio pendente. |
+| `011` | O contador chegou a três; na mesma atualização, o bit superior também passa a `1`, produzindo `111`. |
+| `100` | Desvio pendente ativo e contador reposto para `00` depois de aparecer comida. |
+| `111` | Desvio pendente ativo; o contador fica em `11` até aparecer comida ou o desvio ser executado. |
+| `101` e `110` | Estados não produzidos pelas regras deste modelo. |
+
+O contador só aumenta quando não há comida visível e o Modelo 6 escolhe a ação relativa `right`. Quando uma pellet fica visível, os dois bits inferiores voltam a `00`, sem limpar um desvio já pendente. Se o contador chegar a `11`, o bit superior passa a `1` na mesma atualização. Enquanto o desvio estiver pendente, não se contam novas viragens à direita. Depois de executar a viragem à esquerda, os três bits voltam a `000`.
+
+## 2. Ações
+
+O modelo mantém as ações A1–A4 do Modelo 6:
+
+| ID | Ação | Descrição |
+|---|---|---|
+| A1 | `front` | Continuar na direção atual, se possível. |
+| A2 | `right` | Virar à direita relativamente à direção atual, se possível. |
+| A3 | `behind` | Inverter a direção atual, se possível. |
+| A4 | `left` | Virar à esquerda relativamente à direção atual, se possível. |
+| A5 | `atualizar_memória` | Atualizar o contador e o bit de desvio sem alterar a ação escolhida pelo Modelo 6. |
+
+## 3. Sistema de produções
+
+Fase 1 — Ação base: primeiro aplicam-se as regras completas do Modelo 6 para determinar a ação base, incluindo escolha de comida segura, fuga urgente, aviso antecipado em interseções, escolha de saídas seguras e continuação em corredores.
+
+A ação base é escolhida aplicando, por ordem, as produções completas do Modelo 6 apresentadas abaixo. Nos desempates por pontos, o Modelo 6 maximiza os pontos, prefere uma super pellet em caso de empate e usa a ordem relativa frente, direita, esquerda, trás. As linhas da tabela produzem a ação base que será depois avaliada pelas regras dos três bits.
+
+| Prioridade | Condição | Ação base | Descrição |
+|---:|---|---|---|
+| 1 | `∃d[distance_ghost_d ≤ 3]` ∧ `interseção` ∧ `∃d[saída_segura(d) ∧ points_d > 0]` | `argmax_safe(points_*)` | Com um fantasma a 3 casas ou menos, escolher primeiro a saída segura com mais pontos; em empate, preferir uma super pellet e depois frente, direita, esquerda, trás. |
+| 2 | `distance_ghost_front ≤ 3 ∧ wall_behind ∧ wall_right` | `left` | Fantasma próximo à frente; trás e direita bloqueados: escapar à esquerda. |
+| 3 | `distance_ghost_front ≤ 3 ∧ wall_behind ∧ wall_left` | `right` | Fantasma próximo à frente; trás e esquerda bloqueadas: escapar à direita. |
+| 4 | `distance_ghost_front ≤ 3 ∧ wall_behind` | `left` | Fantasma próximo à frente e saída atrás bloqueada: tentar escapar à esquerda. |
+| 5 | `distance_ghost_front ≤ 3` | `behind` | Fantasma próximo à frente: fugir para trás. |
+| 6 | `distance_ghost_behind ≤ 3 ∧ wall_front ∧ wall_right` | `left` | Fantasma próximo atrás; frente e direita bloqueadas: escapar à esquerda. |
+| 7 | `distance_ghost_behind ≤ 3 ∧ wall_front ∧ wall_left` | `right` | Fantasma próximo atrás; frente e esquerda bloqueadas: escapar à direita. |
+| 8 | `distance_ghost_behind ≤ 3 ∧ wall_front` | `left` | Fantasma próximo atrás e frente bloqueada: tentar escapar à esquerda. |
+| 9 | `distance_ghost_behind ≤ 3` | `front` | Fantasma próximo atrás: fugir para a frente. |
+| 10 | `distance_ghost_left ≤ 3 ∧ wall_right ∧ wall_behind` | `front` | Fantasma próximo à esquerda; direita e trás bloqueadas: escapar para a frente. |
+| 11 | `distance_ghost_left ≤ 3 ∧ wall_right ∧ wall_front` | `behind` | Fantasma próximo à esquerda; direita e frente bloqueadas: escapar para trás. |
+| 12 | `distance_ghost_left ≤ 3 ∧ wall_right` | `front` | Fantasma próximo à esquerda e direita bloqueada: tentar escapar para a frente. |
+| 13 | `distance_ghost_left ≤ 3` | `right` | Fantasma próximo à esquerda: fugir para a direita. |
+| 14 | `distance_ghost_right ≤ 3 ∧ wall_left ∧ wall_behind` | `front` | Fantasma próximo à direita; esquerda e trás bloqueadas: escapar para a frente. |
+| 15 | `distance_ghost_right ≤ 3 ∧ wall_left ∧ wall_front` | `behind` | Fantasma próximo à direita; esquerda e frente bloqueadas: escapar para trás. |
+| 16 | `distance_ghost_right ≤ 3 ∧ wall_left` | `front` | Fantasma próximo à direita e esquerda bloqueada: tentar escapar para a frente. |
+| 17 | `distance_ghost_right ≤ 3` | `left` | Fantasma próximo à direita: fugir para a esquerda. |
+| 18 | `∃d[distance_ghost_d ≤ 3]`, sem ação anterior válida | `escape_without_sensed_ghost` | Escolher uma saída legal sem fantasma normal visível; se todas estiverem ocupadas por um fantasma visível, usar frente, direita, esquerda, trás. |
+| 19 | `∃d[distance_ghost_d > 3] ∧ interseção ∧ front válida ∧ (distance_ghost_front > 3 ∨ (front_corridor_ends_in_dead_end ∧ distance_to_next_decision_front ≤ nearest_ghost_distance)) ∧ ∃d∈{left,right}[saída_segura(d)]` | `argmax_safe_side(points_*)` | Em modo de aviso, antes da fuga urgente, virar para uma saída lateral segura se houver um fantasma em frente ou se o corredor em frente acabar antes da distância do fantasma mais próximo; em empate de pontos, preferir a super pellet. |
+| 20 | `∃d[distance_ghost_d > 3] ∧ interseção ∧ ∃d[saída_segura(d)]` | `argmax_safe(points_*)` | Com fantasmas ainda a mais de 3 casas e sem condição para a viragem preventiva, escolher a saída segura com mais pontos; em empate, preferir a super pellet. |
+| 21 | `∃d[distance_ghost_d > 3] ∧ interseção ∧ ¬∃d[saída_segura(d)]` | `argmax_farthest_ghost_distance(points_*)` | Se todas as saídas válidas tiverem um fantasma visível, escolher a direção que mantém o fantasma mais distante; em empate, usar a pontuação das pellets e os desempates da prioridade 20. |
+| 22 | `¬∃d[distance_ghost_d ≤ 3] ∧ ¬interseção ∧ front válida` | `front` | Sem fuga urgente e fora de uma interseção, continuar em frente até haver uma oportunidade de virar. |
+| 23 | `¬∃d[distance_ghost_d ≤ 3] ∧ ¬interseção ∧ front bloqueada` | `primeira direção válida em ordem front, right, left, behind` | Sem fuga urgente e com frente bloqueada, escolher a primeira saída válida nessa prioridade. |
+| 24 | `¬∃d[distance_ghost_d] ∧ interseção ∧ argmax_valid(points_*) = front` | `front` | Sem fantasma visível, escolher a direção válida com mais pontos; em empate, preferir a super pellet e depois frente, direita, esquerda, trás. |
+| 25 | `¬∃d[distance_ghost_d] ∧ interseção ∧ argmax_valid(points_*) = right` | `right` | Escolher a direção válida com mais pontos, aplicando os desempates da prioridade 24. |
+| 26 | `¬∃d[distance_ghost_d] ∧ interseção ∧ argmax_valid(points_*) = left` | `left` | Escolher a direção válida com mais pontos, aplicando os desempates da prioridade 24. |
+| 27 | `¬∃d[distance_ghost_d] ∧ interseção ∧ argmax_valid(points_*) = behind` | `behind` | Escolher a direção válida com mais pontos, aplicando os desempates da prioridade 24. |
+
+Fase 2 — Memória: depois de determinada a ação base, aplicam-se as regras seguintes. Pellet_visível é verdadeira se existir comida em qualquer dos quatro raios até à primeira parede. Fantasma_normal_visível é verdadeiro se algum dos quatro sensores do modelo base detetar um fantasma normal. Interseção é verdadeira apenas na posição atual, com pelo menos três saídas válidas. O bit superior representa desvio_pendente; os dois bits inferiores representam contador. As prioridades desta tabela começam depois da ação base estar determinada.
+
+| Prioridade | Condição | Ação final e atualização da memória | Descrição |
+|---:|---|---|---|
+| 1 | `nenhuma saída válida` | `não mover; manter memória` | A política base não escolhe ação sem saídas legais; os bits mantêm o estado atual. |
+| 2 | `desvio_pendente ∧ interseção ∧ ação_base_6 = left` | `left; contador ← 00; desvio_pendente ← 0` | A ação base já escolheu esquerda na interseção; considerar o desvio cumprido, mesmo que a escolha resulte de comida ou fantasmas. |
+| 3 | `desvio_pendente ∧ ¬pellet_visível ∧ ¬fantasma_normal_visível ∧ interseção ∧ left válida ∧ ação_base_6 ≠ left` | `left; contador ← 00; desvio_pendente ← 0` | Sem comida nem fantasma normal visíveis, forçar esquerda na interseção e limpar o desvio pendente. |
+| 4 | `desvio_pendente ∧ pellet_visível ∧ ação_base_6 = front` | `front; contador ← 00; manter desvio_pendente = 1` | A comida mantém prioridade; avançar segundo a ação base e manter o desvio pendente. |
+| 5 | `desvio_pendente ∧ pellet_visível ∧ ação_base_6 = right` | `right; contador ← 00; manter desvio_pendente = 1` | A comida mantém prioridade; virar à direita segundo a ação base e manter o desvio pendente. |
+| 6 | `desvio_pendente ∧ pellet_visível ∧ ação_base_6 = behind` | `behind; contador ← 00; manter desvio_pendente = 1` | A comida mantém prioridade; inverter o rumo segundo a ação base e manter o desvio pendente. |
+| 7 | `desvio_pendente ∧ pellet_visível ∧ ação_base_6 = left ∧ ¬interseção` | `left; contador ← 00; manter desvio_pendente = 1` | A comida mantém prioridade; virar à esquerda fora de uma interseção segundo a ação base e manter o desvio pendente. |
+| 8 | `desvio_pendente ∧ ¬pellet_visível ∧ (fantasma_normal_visível ∨ ¬interseção ∨ ¬left válida) ∧ ação_base_6 = front` | `front; manter contador e desvio_pendente = 1` | Ainda não há uma oportunidade segura; continuar em frente pela ação base e manter a memória. |
+| 9 | `desvio_pendente ∧ ¬pellet_visível ∧ (fantasma_normal_visível ∨ ¬interseção ∨ ¬left válida) ∧ ação_base_6 = right` | `right; manter contador e desvio_pendente = 1` | Ainda não há uma oportunidade segura; virar à direita pela ação base e manter a memória. |
+| 10 | `desvio_pendente ∧ ¬pellet_visível ∧ (fantasma_normal_visível ∨ ¬interseção ∨ ¬left válida) ∧ ação_base_6 = behind` | `behind; manter contador e desvio_pendente = 1` | Ainda não há uma oportunidade segura; inverter o rumo pela ação base e manter a memória. |
+| 11 | `desvio_pendente ∧ ¬pellet_visível ∧ (fantasma_normal_visível ∨ ¬interseção ∨ ¬left válida) ∧ ação_base_6 = left ∧ ¬interseção` | `left; manter contador e desvio_pendente = 1` | Ainda não há uma oportunidade segura; virar à esquerda fora de uma interseção pela ação base e manter a memória. |
+| 12 | `¬desvio_pendente ∧ pellet_visível ∧ ação_base_6 = front` | `front; contador ← 00; desvio_pendente ← 0` | Seguir a ação base para manter a prioridade da comida e repor o contador; avançar. |
+| 13 | `¬desvio_pendente ∧ pellet_visível ∧ ação_base_6 = right` | `right; contador ← 00; desvio_pendente ← 0` | Seguir a ação base para manter a prioridade da comida e repor o contador; virar à direita. |
+| 14 | `¬desvio_pendente ∧ pellet_visível ∧ ação_base_6 = behind` | `behind; contador ← 00; desvio_pendente ← 0` | Seguir a ação base para manter a prioridade da comida e repor o contador; inverter o rumo. |
+| 15 | `¬desvio_pendente ∧ pellet_visível ∧ ação_base_6 = left` | `left; contador ← 00; desvio_pendente ← 0` | Seguir a ação base para manter a prioridade da comida e repor o contador; virar à esquerda. |
+| 16 | `¬desvio_pendente ∧ ¬pellet_visível ∧ ação_base_6 = right ∧ contador = 00` | `right; contador ← 01; manter desvio_pendente = 0` | Registar a primeira viragem à direita sem comida visível. |
+| 17 | `¬desvio_pendente ∧ ¬pellet_visível ∧ ação_base_6 = right ∧ contador = 01` | `right; contador ← 10; manter desvio_pendente = 0` | Registar a segunda viragem à direita sem comida visível. |
+| 18 | `¬desvio_pendente ∧ ¬pellet_visível ∧ ação_base_6 = right ∧ contador = 10` | `right; contador ← 11; desvio_pendente ← 1` | Registar a terceira viragem e ativar o desvio para a próxima oportunidade. |
+| 19 | `¬desvio_pendente ∧ ¬pellet_visível ∧ ação_base_6 = right ∧ contador = 11` | `right; contador ← 11; desvio_pendente ← 1` | Recuperar um contador já no limite, mantendo a ação base e ativando o desvio. |
+| 20 | `¬desvio_pendente ∧ ¬pellet_visível ∧ ação_base_6 = front ∧ contador ∈ {00, 01, 10, 11}` | `front; manter contador e desvio_pendente = 0` | Continuar em frente não aumenta nem repõe o contador enquanto não aparece comida. |
+| 21 | `¬desvio_pendente ∧ ¬pellet_visível ∧ ação_base_6 = left ∧ contador ∈ {00, 01, 10, 11}` | `left; manter contador e desvio_pendente = 0` | Virar à esquerda não aumenta nem repõe o contador enquanto não aparece comida. |
+| 22 | `¬desvio_pendente ∧ ¬pellet_visível ∧ ação_base_6 = behind ∧ contador ∈ {00, 01, 10, 11}` | `behind; manter contador e desvio_pendente = 0` | Inverter o rumo não aumenta nem repõe o contador enquanto não aparece comida. |
+
+## Resultados obtidos
+
+Avg score: 199.2
+
+Std deviation: 79.05871235986582
+
+Won games: 7 / 100
+
+## Melhorias a fazer\n

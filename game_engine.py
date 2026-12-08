@@ -7,11 +7,11 @@ pygame.init()
 
 # Constants
 WINDOW_WIDTH, WINDOW_HEIGHT = 600, 600
-FPS = 10
-VISUALISE = True
-
 #FPS = 0
 #VISUALISE = False
+
+FPS = 30
+VISUALISE = True
 
 SCARED_GHOST_STEPS = 100 #steps
 PACMAN_CONTINUOUS_MOTION = True
@@ -32,6 +32,8 @@ PACMAN = "P"
 GHOST = "G"
 DOT = "."
 POWER_PELLET = "o"
+DOT_SCORE = 1
+POWER_PELLET_SCORE = 5
 WALL = "%"
 EMPTY = " "
 
@@ -220,11 +222,11 @@ def update_world(game_state):
     if grid[pacman_pos[1]][pacman_pos[0]] == DOT:
         grid[pacman_pos[1]][pacman_pos[0]] = EMPTY
         check_won(game_state)
-        game_state['score'] += 1
+        game_state['score'] += DOT_SCORE
     elif grid[pacman_pos[1]][pacman_pos[0]] == POWER_PELLET:
         grid[pacman_pos[1]][pacman_pos[0]] = EMPTY
         check_won(game_state)
-        game_state['score'] += 5
+        game_state['score'] += POWER_PELLET_SCORE
         game_state['scared_ghosts_steps'] = SCARED_GHOST_STEPS
         for ghost in game_state['ghosts']:
             ghost['scared'] = True
@@ -265,7 +267,7 @@ def check_collisions(pacman, ghosts, game_state):
                     
 
 # Main function
-def main(pacman_policy, ghost_policies, frightened_ghost_policies, map_file = "originalClassic.txt"):
+def main(pacman_policy, ghost_policies, frightened_ghost_policies, map_file = "originalClassic.txt", return_won=False):
     map_data, grid_size = load_map_from_file(map_file)
     grid = [list(row) for row in map_data]
     cell_size = WINDOW_WIDTH // (grid_size[0])
@@ -341,6 +343,8 @@ def main(pacman_policy, ghost_policies, frightened_ghost_policies, map_file = "o
     else:
         print("Game Over! Score:", game_state['score'])
     pygame.quit()
+    if return_won:
+        return game_state['score'], game_state['won']
     return game_state['score']
     
 def set_pacman_direction(game_state,dir):
